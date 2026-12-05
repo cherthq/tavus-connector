@@ -3,7 +3,7 @@ import type { Store } from "./store.js";
 import { Serial } from "./store.js";
 import { Sealer, fieldAad } from "./seal.js";
 import { ChertControl } from "./chert/control.js";
-import { RelayConnection } from "./chert/relay.js";
+import { RelayConnection, type RelayState } from "./chert/relay.js";
 import { TavusClient } from "./tavus/client.js";
 import { ProcessMedia } from "./media/process.js";
 import { LiveKitRooms } from "./media/rooms.js";
@@ -12,6 +12,15 @@ import { Calls } from "./calls.js";
 import { createApp } from "./web/app.js";
 import type { Logger } from "./log.js";
 import type { Binding, Setup } from "./models.js";
+
+/**
+ * Whether a relay state ends the binding's calls. Losing the line ends them. A reconnect does not:
+ * the per-call poll still sees Chert's terminal state and the call expiry, so a socket blip
+ * must not hang up a live paid call.
+ */
+export function relayStateEndsCalls(state: RelayState): boolean {
+  return state !== "active" && state !== "connecting";
+}
 
 export function createService(config: Config, store: Store, log: Logger) {
   const seal = new Sealer(
@@ -131,8 +140,8 @@ export function createService(config: Config, store: Store, log: Logger) {
             log.error("binding_pause_failed", { binding_id: b.id }),
           );
         });
-        holder.on("state", (state) => {
-          if (state !== "active")
+        holder.on("state", (state: RelayState) => {
+          if (relayStateEndsCalls(state))
             void calls
               .disconnect(b.id)
               .catch(() =>

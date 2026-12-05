@@ -330,3 +330,13 @@ describe("relay connection", () => {
     expect(() => relayUrl("http://relay.example.com")).toThrow();
   });
 });
+
+describe("relay state and live calls", () => {
+  it("ends a binding's calls when the line is lost, not on a reconnect", async () => {
+    const { relayStateEndsCalls } = await import("../src/service.js");
+    expect(relayStateEndsCalls("connecting")).toBe(false);
+    expect(relayStateEndsCalls("active")).toBe(false);
+    for (const state of ["standby", "draining", "stopped"] as const)
+      expect(relayStateEndsCalls(state)).toBe(true);
+  });
+});
