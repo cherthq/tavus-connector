@@ -22,6 +22,14 @@ async function main() {
     server.close();
     await service.stop();
   };
+  // Losing the database lease fences the service. Exit non-zero so the supervisor
+  // restarts it and recovery runs, instead of leaving a dead process serving HTTP.
+  store.onLoss(() => {
+    log.error("database_lease_lost");
+    void stop()
+      .catch(() => undefined)
+      .finally(() => process.exit(1));
+  });
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.once(
       signal,

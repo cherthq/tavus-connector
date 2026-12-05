@@ -1,7 +1,13 @@
 import { Pool } from "pg";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { PostgresStore } from "../src/store.js";
-import { startPostgres, type TestPostgres } from "./helpers/postgres.js";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  freePort,
+  startPostgres,
+  type TestPostgres,
+} from "./helpers/postgres.js";
 let pg: TestPostgres;
 let store: PostgresStore;
 beforeAll(async () => {
@@ -95,3 +101,56 @@ it("fences the service when its database ownership connection is lost", async ()
   await store.close();
   store = await PostgresStore.connect(pg.url);
 });
+
+it("exits the process non-zero when the running service loses its lease", async () => {
+  await store.close();
+  const child = spawn(
+    process.execPath,
+    ["node_modules/tsx/dist/cli.mjs", "src/main.ts"],
+    {
+      stdio: ["ignore", "pipe", "ignore"],
+      env: {
+        PATH: process.env.PATH,
+        PORT: String(await freePort()),
+        PUBLIC_ORIGIN: "http://127.0.0.1:8080",
+        CHERT_ORIGIN: "https://chert.example.invalid",
+        CHERT_RELAY_ORIGIN: "https://relay.example.invalid",
+        CHERT_TAVUS_CLIENT_SECRET: randomBytes(32).toString("hex"),
+        SEAL_KEY: randomBytes(32).toString("base64"),
+        DATABASE_URL: pg.url,
+        LIVEKIT_URL: "wss://rooms.example.invalid",
+        LIVEKIT_API_KEY: "synthetic",
+        LIVEKIT_API_SECRET: randomBytes(32).toString("hex"),
+        CALLS_ENABLED: "false",
+      },
+    },
+  );
+  const exited = new Promise<number | null>((resolve) =>
+    child.once("exit", (code) => resolve(code)),
+  );
+  const admin = new Pool({ connectionString: pg.url, max: 1 });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let out = "";
+      child.stdout!.on("data", (chunk) => {
+        out += chunk;
+        if (out.includes("service_started")) resolve();
+      });
+      void exited.then(() => reject(new Error("service_did_not_start")));
+    });
+    await admin.query(
+      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND classid=183746 AND objid=22941",
+    );
+    const code = await Promise.race([
+      exited,
+      new Promise<"running">((resolve) =>
+        setTimeout(() => resolve("running"), 8000).unref(),
+      ),
+    ]);
+    expect(code).toBe(1);
+  } finally {
+    child.kill("SIGKILL");
+    await admin.end();
+  }
+  store = await PostgresStore.connect(pg.url);
+}, 30000);
