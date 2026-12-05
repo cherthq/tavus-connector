@@ -118,6 +118,9 @@ export class Calls {
   private async offer(bindingId: string, f: Incoming): Promise<Decision> {
     const previous = await this.store.get<CallRecord>("calls", f.call_id);
     if (previous) {
+      const binding = await this.store.get<Binding>("bindings", bindingId);
+      if (this.stopped || !this.config.enabled || binding?.status !== "ready")
+        return declineFor(f, "forbidden");
       if (
         previous.bindingId !== bindingId ||
         previous.requestId !== f.request_id ||
@@ -615,6 +618,11 @@ export class Calls {
   }
   async stop() {
     this.stopped = true;
+    // Media must stop even if database ownership was lost and journal reads fail.
+    await Promise.allSettled(
+      [...this.handles.values()].map((handle) => handle.stop()),
+    );
+    this.handles.clear();
     for (const c of await this.store.list<CallRecord>("calls"))
       if (!c.terminal) await this.end(c.id, "service_stopping");
   }

@@ -1,3 +1,4 @@
+import { Pool } from "pg";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { PostgresStore } from "../src/store.js";
 import { startPostgres, type TestPostgres } from "./helpers/postgres.js";
@@ -64,4 +65,20 @@ it("atomically refuses pending credentials once disconnect has started", async (
   expect((await store.get("setups", "credentials-session"))?.pendingKey).toBe(
     "sealed-one",
   );
+});
+
+it("fences the service when its database ownership connection is lost", async () => {
+  const admin = new Pool({ connectionString: pg.url, max: 1 });
+  const lost = new Promise<void>((resolve) => store.onLoss(resolve));
+  try {
+    await admin.query(
+      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND classid=183746 AND objid=22941",
+    );
+    await lost;
+    await expect(store.list("calls")).rejects.toThrow("store_unavailable");
+  } finally {
+    await admin.end();
+  }
+  await store.close();
+  store = await PostgresStore.connect(pg.url);
 });

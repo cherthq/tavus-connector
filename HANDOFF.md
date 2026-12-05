@@ -5,9 +5,9 @@
 No production deployment, remote migration, provider conversation or physical iPhone call has been performed. All feature changes remain on isolated branches:
 
 - `cherthq/tavus-connector`: `codex/tavus-facetime-pilot`
-- `cherthq/chert-facetime`: `codex/tavus-connector-auth`
+- `cherthq/facetime`: `codex/tavus-connector-auth`
 
-Foundation milestone `b6412f3` was pushed and its remote SHA verified. Subsequent implementation commits and their checks are recorded in Git history. Pushes are not evidence of deployment or device acceptance.
+Foundation `b6412f3`, main implementation `d6a6a71`, CI runner correction `1a9d2be`, and media pacing/discovery `864a56f` were pushed with remote SHAs verified. Companion authorization milestone `059a606` was also pushed and verified. Subsequent implementation commits and their checks are recorded in Git history. Pushes are not evidence of deployment or device acceptance.
 
 ## Completed implementation
 
@@ -17,7 +17,7 @@ The companion authorization extension implements dedicated-line phone proof and 
 
 ## Verification evidence
 
-- `npm run check`: 109 tests pass, plus TypeScript and build. Includes deterministic call/setup/provider/web/relay tests and real Postgres persistence/locking/credential tests.
+- `npm run check`: 111 tests pass, plus TypeScript and build. Includes deterministic call/setup/provider/web/relay tests and real Postgres persistence/locking/credential tests.
 - `npm run smoke:local`: real service startup/shutdown against disposable Postgres, public health/readiness/metadata/assets, no bindings or calls created.
 - Native Daily 0.38.0 / LiveKit 1.3.0 imports, raw frame formats and teardown tested offline.
 - Linux ARM64 and AMD64 Trixie images passed native smoke and nine Python tests, including non-root, network-disabled, read-only runs.
@@ -49,5 +49,7 @@ The companion authorization extension implements dedicated-line phone proof and 
 | Restart while call or cleanup is pending | No replacement create until reconciliation, cleanup resumes |
 
 Record commit SHAs/image digest, environment, device model/iOS version, offer-to-answer/first-audio/first-video times, lip-sync offset, interruption recovery, provider terminal timestamps, and connected minutes. Retain metadata only, without call content, raw media, phone numbers or credentials. Set numerical latency/quality targets from the first device baseline before expanding the pilot.
+
+The companion control-plane dependency tree still reports five production dependency advisories (cross-spawn, DOMPurify, ws, Zod, fast-uri), outside this connector change. Next.js was patched separately to 16.4.5; the remaining advisories require applicability/remediation review before security clearance. This connector's own npm production audit is clean.
 
 Do not mark production-ready until this device evidence passes and all unresolved call/cleanup records are cleared through provider verification.

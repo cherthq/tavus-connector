@@ -7,7 +7,7 @@ A hosted connector that lets a verified creator call an existing Tavus PAL from 
 ## Architecture
 
 - TypeScript/Hono serves the three-step onboarding flow, signed setup sessions, CSRF-protected actions, local QR/vCard actions, and unchanged rich-link assets.
-- Chert's Tavus-specific authorization gateway grants only the approved project, line and verified caller. It never asks for a Chert project key. The companion changes live on `cherthq/chert-facetime`, branch `codex/tavus-connector-auth`.
+- Chert's Tavus-specific authorization gateway grants only the approved project, line and verified caller. It never asks for a Chert project key. The companion changes live on `cherthq/facetime`, branch `codex/tavus-connector-auth`.
 - Postgres journals call creation, decisions, cancellation, and cleanup. Credentials and replayable decisions are encrypted with AES-256-GCM and record/field-specific authenticated data. A session-level advisory lock prevents overlapping service instances.
 - A per-call Python process bridges raw audio/video between a private Tavus Daily conversation and a call-scoped LiveKit room. It joins Daily only after Chert reports `bridge_ready`, preserving the opening greeting. There is no substitute speech model or avatar-only integration.
 - Signed Tavus callbacks retain only safe metadata and event digests. Logs allow only explicit identifiers, reason codes and timings. Conversation media/transcripts are not retained by this connector.

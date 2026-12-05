@@ -1,5 +1,7 @@
 /** Only known internal codes become UI copy; never display upstream error bodies. */
 const messages: Record<string, string> = {
+  call_failed:
+    "Your last call could not finish. Check your Chert allowance and Tavus connection, then try FaceTime again.",
   session_expired:
     "Your setup session expired. Reload this page and connect Chert again.",
   signin_required: "Connect Chert again to continue setting up your PAL.",

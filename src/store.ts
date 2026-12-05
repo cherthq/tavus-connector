@@ -6,6 +6,7 @@ export interface RecordValue {
   [key: string]: unknown;
 }
 export interface Store {
+  onLoss?(listener: () => void): void;
   get<T extends RecordValue>(
     collection: Collection,
     id: string,
@@ -91,7 +92,21 @@ export class MemoryStore implements Store {
 }
 export class PostgresStore implements Store {
   private lock: PoolClient | undefined;
-  constructor(private readonly pool: Pool) {}
+  private available = true;
+  private closing = false;
+  private lossListeners: Array<() => void> = [];
+  constructor(private readonly pool: Pool) {
+    // pg evicts failed idle connections. Handle the event so driver internals and
+    // connection options can never reach an uncaught-error dump.
+    pool.on("error", () => {});
+  }
+  onLoss(listener: () => void) {
+    this.lossListeners.push(listener);
+  }
+  private assertAvailable() {
+    if (!this.available || this.closing) throw new Error("store_unavailable");
+  }
+
   static async connect(url: string) {
     const s = new PostgresStore(new Pool({ connectionString: url, max: 5 }));
     try {
@@ -105,6 +120,11 @@ export class PostgresStore implements Store {
   private async initialize() {
     // Dedicated session lock prevents overlapping connector processes from stealing relay ownership.
     this.lock = await this.pool.connect();
+    this.lock.on("error", () => {
+      if (this.closing) return;
+      this.available = false;
+      for (const listener of this.lossListeners) listener();
+    });
     const lock = await this.lock.query(
       "SELECT pg_try_advisory_lock(183746, 22941) AS acquired",
     );
@@ -124,6 +144,7 @@ export class PostgresStore implements Store {
    END $$`);
   }
   async get<T extends RecordValue>(c: Collection, id: string) {
+    this.assertAvailable();
     const r = await this.pool.query(
       "SELECT data FROM tavus_connector_records WHERE collection=$1 AND id=$2",
       [c, id],
@@ -131,12 +152,14 @@ export class PostgresStore implements Store {
     return r.rows[0]?.data as T | undefined;
   }
   async put<T extends RecordValue>(c: Collection, v: T) {
+    this.assertAvailable();
     await this.pool.query(
       "INSERT INTO tavus_connector_records(collection,id,data) VALUES($1,$2,$3) ON CONFLICT(collection,id) DO UPDATE SET data=EXCLUDED.data",
       [c, v.id, JSON.stringify(v)],
     );
   }
   async list<T extends RecordValue>(c: Collection) {
+    this.assertAvailable();
     const r = await this.pool.query(
       "SELECT data FROM tavus_connector_records WHERE collection=$1",
       [c],
@@ -144,6 +167,7 @@ export class PostgresStore implements Store {
     return r.rows.map((row) => row.data as T);
   }
   async delete(c: Collection, id: string) {
+    this.assertAvailable();
     await this.pool.query(
       "DELETE FROM tavus_connector_records WHERE collection=$1 AND id=$2",
       [c, id],
@@ -154,6 +178,7 @@ export class PostgresStore implements Store {
     id: string,
     fn: (value: T) => T,
   ) {
+    this.assertAvailable();
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -179,6 +204,7 @@ export class PostgresStore implements Store {
   async claimCall<T extends RecordValue>(
     v: T & { bindingId: string; terminal: boolean },
   ) {
+    this.assertAvailable();
     const r = await this.pool.query(
       "INSERT INTO tavus_connector_records(collection,id,data) VALUES('calls',$1,$2) ON CONFLICT DO NOTHING RETURNING id",
       [v.id, JSON.stringify(v)],
@@ -186,6 +212,7 @@ export class PostgresStore implements Store {
     return r.rowCount === 1;
   }
   async saveSetupKey(setupId: string, bindingId: string, sealed: string) {
+    this.assertAvailable();
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -212,12 +239,18 @@ export class PostgresStore implements Store {
     }
   }
   async close() {
+    if (this.closing) return;
+    this.closing = true;
     if (this.lock) {
+      const lock = this.lock;
+      this.lock = undefined;
       try {
-        await this.lock.query("SELECT pg_advisory_unlock(183746,22941)");
+        if (this.available)
+          await lock.query("SELECT pg_advisory_unlock(183746,22941)");
+      } catch {
+        /* Connection loss already released its advisory lock. */
       } finally {
-        this.lock.release();
-        this.lock = undefined;
+        lock.release(true);
       }
     }
     await this.pool.end();

@@ -402,16 +402,36 @@ export class SetupService {
     const b = await this.store.get<Binding>("bindings", s.bindingId);
     if (!b) return { step: "start" as const };
     if (b.status === "disconnected") return { step: "disconnected" as const };
+    const calls = (await this.store.list<CallRecord>("calls")).filter(
+      (call) => call.bindingId === b.id,
+    );
+    const unresolved = calls.some((call) => !call.terminal);
+    const last = calls.sort((a, b) => b.createdAt - a.createdAt)[0];
+    const failure =
+      last?.reason &&
+      ![
+        "ended",
+        "chert_ended",
+        "tavus_ended",
+        "caller_cancelled",
+        "disconnected",
+      ].includes(last.reason)
+        ? last.reason === "allowance_exhausted"
+          ? "allowance_exhausted"
+          : "call_failed"
+        : undefined;
     const common = {
       projectName: b.projectName,
       line: this.seal.open(b.line, fieldAad(b.id, "line")),
       minutesLeft: b.minutesLeft,
       memoryEnabled: b.memoryEnabled,
-      callsEnabled: this.callsEnabled && b.status === "ready",
+      callsEnabled: this.callsEnabled && b.status === "ready" && !unresolved,
       notice:
         b.status === "disconnecting"
           ? "Disconnecting. New calls are blocked while active sessions finish."
-          : b.reason,
+          : unresolved
+            ? "cleanup_pending"
+            : (b.reason ?? failure),
     };
     const pal = b.palId
       ? { id: b.palId, name: b.palName ?? "Your PAL", faceId: b.faceId ?? null }

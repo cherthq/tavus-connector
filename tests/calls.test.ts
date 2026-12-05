@@ -534,3 +534,15 @@ describe("provider terminal confirmation and authenticated callbacks", () => {
     );
   });
 });
+
+it("does not replay an accepted decision after disconnect blocks the binding", async () => {
+  const h = await harness();
+  const offer = h.offer();
+  await h.calls.incoming(h.binding.id, offer);
+  await h.store.mutate<Binding>("bindings", h.binding.id, (b) => ({
+    ...b,
+    status: "disconnecting",
+  }));
+  expect((await h.calls.incoming(h.binding.id, offer)).action).toBe("decline");
+  expect(h.tavus.createConversation).toHaveBeenCalledTimes(1);
+});

@@ -162,7 +162,7 @@ export function createService(config: Config, store: Store, log: Logger) {
       timer.unref();
     }
   }
-  return {
+  const service = {
     app,
     setup,
     calls,
@@ -177,8 +177,15 @@ export function createService(config: Config, store: Store, log: Logger) {
       clearTimeout(timer);
       for (const h of holders.values()) h.stop();
       holders.clear();
-      await calls.stop();
-      await store.close();
+      try {
+        await calls.stop();
+      } finally {
+        await store.close();
+      }
     },
   };
+  store.onLoss?.(() => {
+    void service.stop().catch(() => log.error("database_lease_lost"));
+  });
+  return service;
 }
