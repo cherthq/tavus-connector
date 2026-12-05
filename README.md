@@ -1,8 +1,35 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/chert-logo-white.png">
+    <img src="assets/chert-logo.png" alt="Chert" width="320">
+  </picture>
+</p>
+<p align="center"><sub><b>Tavus connected</b> · your Tavus PAL on FaceTime</sub></p>
+
 # Tavus PAL on FaceTime
 
 A hosted connector that lets a verified creator call an existing Tavus PAL from FaceTime Video. Chert supplies the Apple line and transport; Tavus supplies the PAL's face, voice, perception, turn-taking, and optional memory.
 
 **Status: deployed to production with calling disabled.** Open [Tavus PAL on FaceTime](https://connector-production-cade9d27.up.railway.app). The connector and Chert's companion authorization routes are live, and the anonymous sign-in handoff has been verified. Physical iPhone acceptance remains deferred. See [HANDOFF.md](HANDOFF.md) and [PLAN.md](PLAN.md).
+
+## What this repository is for
+
+A creator already has a PAL in Tavus. This connector puts that same PAL on a real FaceTime line, so the creator opens the FaceTime app on an iPhone and talks to the PAL face to face. Nothing about the PAL is rebuilt: Tavus keeps its face, voice, knowledge, turn-taking and memory, and the connector only carries audio and video between the FaceTime call and the PAL's Tavus conversation.
+
+This repository holds the whole hosted service: the setup pages, the scoped Chert sign-in, the call journal that admits, reconciles and cleans up each paid conversation, and the per-call media worker that bridges the call to Tavus.
+
+## Set up your PAL
+
+You need a Tavus account with a PAL that has a face, and an iPhone with FaceTime.
+
+1. **Connect Chert.** Open the connector page and choose **Connect Chert**. Sign in or create a Chert account, verify your phone, and pick the line your PAL will answer on. A trial line works, with its limits shown. You never paste a Chert project key.
+2. **Connect Tavus.** In PAL Maker, create an API key named Chert and paste it once. The connector checks it, stores it encrypted, and lists your PALs.
+3. **Choose your PAL.** Pick one PAL with a face. If a PAL has no face yet, add one in PAL Maker and choose **Refresh**. You can let the PAL remember you across calls with Tavus memory.
+4. **FaceTime your PAL.** Tap **FaceTime [PAL name]** on your iPhone, choose **Save contact**, or scan the QR code from a computer. Calls are accepted from your verified phone only.
+
+The ready page shows your Chert line and remaining minutes. Tavus bills conversation usage to your connected Tavus account. **Change PAL**, **Replace Tavus key** and **Disconnect** are on the same page; Disconnect ends any active call and removes the saved Tavus key, and your PAL stays in Tavus.
+
+During the pilot, new connections are open to invited Chert projects, and calling stays off until device acceptance passes.
 
 ## Architecture
 
