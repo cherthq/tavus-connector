@@ -16,6 +16,7 @@ afterAll(async () => {
   await pg?.stop();
 });
 it("persists calls across restart and prevents a second process holder", async () => {
+  await store.put("bindings", { id: "binding", status: "ready" });
   const c = {
     id: "persisted",
     bindingId: "binding",
@@ -65,6 +66,18 @@ it("atomically refuses pending credentials once disconnect has started", async (
   expect((await store.get("setups", "credentials-session"))?.pendingKey).toBe(
     "sealed-one",
   );
+});
+
+it("refuses a live call claim once disconnect has started, but records a tombstone", async () => {
+  await store.put("bindings", { id: "leaving", status: "ready" });
+  await store.mutate("bindings", "leaving", (row) => ({
+    ...row,
+    status: "disconnecting",
+  }));
+  const c = { id: "late-offer", bindingId: "leaving", terminal: false };
+  expect(await store.claimCall(c)).toBe(false);
+  expect(await store.get("calls", c.id)).toBeUndefined();
+  expect(await store.claimCall({ ...c, terminal: true })).toBe(true);
 });
 
 it("fences the service when its database ownership connection is lost", async () => {

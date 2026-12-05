@@ -534,6 +534,31 @@ describe("cleanup races and recovery", () => {
     ).toBe("accept");
   });
 
+  it("refuses an offer whose binding finished disconnecting during eligibility", async () => {
+    const h = await harness();
+    const lines = deferred<Awaited<ReturnType<typeof h.control.lines>>>();
+    h.control.lines.mockReturnValue(lines.promise);
+    const decision = h.calls.incoming(h.binding.id, h.offer());
+    await vi.waitFor(() => expect(h.control.lines).toHaveBeenCalledTimes(1));
+    const b = (await h.store.get<Binding>("bindings", h.binding.id))!;
+    b.status = "disconnected";
+    b.grant = "";
+    delete b.tavusKey;
+    await h.store.put("bindings", b);
+    lines.resolve([
+      {
+        id: "line",
+        status: "available",
+        supports_audio: true,
+        supports_video: true,
+        current_call_id: null,
+      },
+    ]);
+    expect((await decision).action).toBe("decline");
+    expect(await h.record()).toBeUndefined();
+    expect(h.tavus.createConversation).not.toHaveBeenCalled();
+  });
+
   it("blocks another call while ambiguous creation cannot be reconciled", async () => {
     const h = await harness();
     h.tavus.createConversation.mockRejectedValue(

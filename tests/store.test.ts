@@ -5,6 +5,7 @@ import { redact } from "../src/log.js";
 describe("durable contract", () => {
   it("deduplicates ids and prevents overlapping calls per binding", async () => {
     const s = new MemoryStore();
+    await s.put("bindings", { id: "a", status: "ready" });
     const one = { id: "1", bindingId: "a", terminal: false };
     expect(
       await Promise.all([s.claimCall(one), s.claimCall({ ...one, id: "2" })]),
@@ -12,6 +13,19 @@ describe("durable contract", () => {
     await s.put("calls", { ...one, terminal: true });
     expect(await s.claimCall({ ...one, id: "2" })).toBe(true);
     expect(await s.claimCall(one)).toBe(false);
+  });
+  it("claims a live call only for a ready binding, but always records a tombstone", async () => {
+    const s = new MemoryStore();
+    await s.put("bindings", { id: "a", status: "disconnecting" });
+    expect(
+      await s.claimCall({ id: "1", bindingId: "a", terminal: false }),
+    ).toBe(false);
+    expect(
+      await s.claimCall({ id: "1", bindingId: "missing", terminal: false }),
+    ).toBe(false);
+    expect(await s.claimCall({ id: "1", bindingId: "a", terminal: true })).toBe(
+      true,
+    );
   });
   it("does not leak mutations through reads", async () => {
     const s = new MemoryStore();

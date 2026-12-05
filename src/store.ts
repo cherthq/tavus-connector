@@ -19,7 +19,7 @@ export interface Store {
     id: string,
     fn: (value: T) => T,
   ): Promise<T>;
-  /** Atomic global call-id dedupe and one nonterminal call per binding. */
+  /** Atomic global call-id dedupe and one nonterminal call per binding; a nonterminal claim needs a ready binding. */
   claimCall<T extends RecordValue>(
     value: T & { bindingId: string; terminal: boolean },
   ): Promise<boolean>;
@@ -68,6 +68,8 @@ export class MemoryStore implements Store {
   ) {
     if (
       this.table("calls").has(v.id) ||
+      (!v.terminal &&
+        this.table("bindings").get(v.bindingId)?.status !== "ready") ||
       [...this.table("calls").values()].some(
         (row) => row.bindingId === v.bindingId && row.terminal === false,
       )
@@ -205,11 +207,33 @@ export class PostgresStore implements Store {
     v: T & { bindingId: string; terminal: boolean },
   ) {
     this.assertAvailable();
-    const r = await this.pool.query(
-      "INSERT INTO tavus_connector_records(collection,id,data) VALUES('calls',$1,$2) ON CONFLICT DO NOTHING RETURNING id",
-      [v.id, JSON.stringify(v)],
-    );
-    return r.rowCount === 1;
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      // Hold the binding row so a disconnect cannot finish between this check and the insert;
+      // a call claimed after the grant is revoked could never be cleaned up. Tombstones skip it.
+      if (!v.terminal) {
+        const b = await client.query(
+          "SELECT data->>'status' AS status FROM tavus_connector_records WHERE collection='bindings' AND id=$1 FOR SHARE",
+          [v.bindingId],
+        );
+        if (b.rows[0]?.status !== "ready") {
+          await client.query("ROLLBACK");
+          return false;
+        }
+      }
+      const r = await client.query(
+        "INSERT INTO tavus_connector_records(collection,id,data) VALUES('calls',$1,$2) ON CONFLICT DO NOTHING RETURNING id",
+        [v.id, JSON.stringify(v)],
+      );
+      await client.query("COMMIT");
+      return r.rowCount === 1;
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }
   async saveSetupKey(setupId: string, bindingId: string, sealed: string) {
     this.assertAvailable();
