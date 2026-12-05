@@ -512,6 +512,28 @@ describe("cleanup races and recovery", () => {
     expect((await h.record())?.terminal).toBe(true);
   });
 
+  it("settles a definite Tavus refusal that arrives after a cancel", async () => {
+    const h = await harness();
+    const pending = deferred<Conversation>();
+    h.tavus.createConversation.mockReturnValue(pending.promise);
+    const frame = h.offer();
+    const decision = h.calls.incoming(h.binding.id, frame);
+    await vi.waitFor(() =>
+      expect(h.tavus.createConversation).toHaveBeenCalledTimes(1),
+    );
+    await h.calls.cancel(h.cancel(frame));
+    pending.reject(new TavusError("rate_limited", 429, false));
+    expect((await decision).action).toBe("decline");
+    await h.calls.retryCleanup();
+    const row = await h.record();
+    expect(row?.terminal).toBe(true);
+    expect(row?.tavusKey).toBeUndefined();
+    h.tavus.createConversation.mockResolvedValue(conversation);
+    expect(
+      (await h.calls.incoming(h.binding.id, h.offer("call-2"))).action,
+    ).toBe("accept");
+  });
+
   it("blocks another call while ambiguous creation cannot be reconciled", async () => {
     const h = await harness();
     h.tavus.createConversation.mockRejectedValue(

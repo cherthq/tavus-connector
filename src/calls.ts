@@ -314,11 +314,13 @@ export class Calls {
       return decision;
     } catch (error) {
       await this.update(c.id, (row) => {
-        if (row.state === "creating") {
+        // Record a definite refusal even after a cancel moved the row to cleanup;
+        // otherwise reconciliation finds nothing and blocks the binding forever.
+        if (row.creationStarted && !row.creationSettled) {
           if (error instanceof TavusError && !error.ambiguous) {
             row.creationSettled = true;
             row.creationFailed = true;
-          } else row.state = "uncertain";
+          } else if (row.state === "creating") row.state = "uncertain";
         }
       });
       await this.end(c.id, "preparation_failed");
