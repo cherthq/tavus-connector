@@ -12,7 +12,11 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/src/main.js",
-    "dev": "tsx src/main.ts"
+    "dev": "tsx src/main.ts",
+    "preview": "tsx scripts/preview.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "status": "tsx scripts/status.ts",
+    "smoke:local": "tsx scripts/local-smoke.ts"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
@@ -28,6 +32,7 @@
     "@types/pg": "8.18.0",
     "@types/qrcode": "1.5.6",
     "@types/ws": "8.18.1",
+    "prettier": "3.10.2",
     "tsx": "4.23.15",
     "typescript": "6.0.2",
     "vitest": "5.1.2"
