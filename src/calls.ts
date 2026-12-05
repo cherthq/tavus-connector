@@ -14,7 +14,7 @@ import {
   type Cancel,
 } from "./chert/protocol.js";
 import type { RelayHandler } from "./chert/relay.js";
-import { ChertError } from "./chert/control.js";
+import { ChertError, type CallReadiness } from "./chert/control.js";
 import { TavusClient, TavusError, verifyCallback } from "./tavus/client.js";
 import type { Media, MediaHandle } from "./media/process.js";
 import { identities, type MediaRooms } from "./media/rooms.js";
@@ -27,7 +27,15 @@ export interface CallsConfig {
   enabled: boolean;
   maxSeconds: number;
   publicOrigin: string;
+  /** How long a live call survives transient Chert poll failures. */
+  observeGraceMs?: number;
 }
+/** Network, server and rate-limit refusals can clear on the next poll; others are authoritative. */
+const transientChert = (error: unknown) =>
+  error instanceof ChertError &&
+  (error.kind === "network" ||
+    error.kind === "server" ||
+    error.kind === "rate_limited");
 export class Calls {
   private readonly serial = new Serial();
   private readonly offers = new Serial();
@@ -388,6 +396,7 @@ export class Calls {
     const start = Date.now();
     let enabled = false;
     let allowanceChecked = 0;
+    let polled = Date.now();
     while (!this.stopped) {
       const c = await this.store.get<CallRecord>("calls", id);
       if (!c || c.terminal || c.state === "cleanup" || c.state === "uncertain")
@@ -397,30 +406,43 @@ export class Calls {
         await this.end(id, "limit_or_revocation");
         return;
       }
-      const token = await this.setup.token(b.id);
-      if (Date.now() - allowanceChecked > 5000) {
-        const allowance = await this.setup.control.allowance(
+      // One failed poll must not hang up a live call. Local revocation and the
+      // expiry above still apply every second; only transient Chert errors wait.
+      let readiness: CallReadiness;
+      try {
+        const token = await this.setup.token(b.id);
+        if (Date.now() - allowanceChecked > 5000) {
+          const allowance = await this.setup.control.allowance(
+            token,
+            b.projectId,
+          );
+          allowanceChecked = Date.now();
+          const minutes =
+            allowance?.minutes_left ?? allowance?.trial_minutes_left;
+          if (
+            !allowance ||
+            (allowance.shared !== false &&
+              (typeof minutes !== "number" || minutes <= 0))
+          ) {
+            await this.end(id, "allowance_exhausted");
+            return;
+          }
+        }
+        readiness = await this.setup.control.callReadiness(
           token,
           b.projectId,
+          b.lineId,
+          id,
         );
-        allowanceChecked = Date.now();
-        const minutes =
-          allowance?.minutes_left ?? allowance?.trial_minutes_left;
+        polled = Date.now();
+      } catch (error) {
         if (
-          !allowance ||
-          (allowance.shared !== false &&
-            (typeof minutes !== "number" || minutes <= 0))
-        ) {
-          await this.end(id, "allowance_exhausted");
-          return;
-        }
+          !transientChert(error) ||
+          Date.now() - polled > (this.config.observeGraceMs ?? 10_000)
+        )
+          throw error;
+        readiness = "waiting";
       }
-      const readiness = await this.setup.control.callReadiness(
-        token,
-        b.projectId,
-        b.lineId,
-        id,
-      );
       if (readiness === "terminal") {
         await this.end(id, "chert_ended");
         return;
@@ -447,8 +469,9 @@ export class Calls {
   async end(id: string, reason: string): Promise<void> {
     await this.update(id, (c) => {
       if (!c.terminal) {
+        // Keep the first reason: a later end (media_ended after a stop) is an effect, not the cause.
+        if (c.state !== "cleanup") c.reason = reason;
         c.state = "cleanup";
-        c.reason = reason;
       }
     });
     const existing = this.cleanup.get(id);

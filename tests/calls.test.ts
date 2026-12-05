@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Calls } from "../src/calls.js";
+import { Calls, type CallsConfig } from "../src/calls.js";
 import { MemoryStore } from "../src/store.js";
 import { Sealer, fieldAad } from "../src/seal.js";
 import { silentLogger } from "../src/log.js";
@@ -14,6 +14,7 @@ import {
 import type { SetupService } from "../src/setup.js";
 import type { Binding, CallRecord } from "../src/models.js";
 import type { Incoming, Cancel, Receipt } from "../src/chert/protocol.js";
+import { ChertError } from "../src/chert/control.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -123,7 +124,7 @@ async function harness(owner = "+15555550101") {
     ended: ended.promise,
   };
   const media = { start: vi.fn(async (_input: unknown) => handle) };
-  const config = {
+  const config: CallsConfig = {
     enabled: true,
     maxSeconds: 180,
     publicOrigin: "https://connector.example.test",
@@ -277,6 +278,58 @@ describe("call admission and media readiness", () => {
       timeout: 1500,
     });
     expect((await h.record())?.state).toBe("active");
+  });
+
+  it("keeps a live call through one transient Chert poll failure", async () => {
+    const h = await harness();
+    expect((await h.calls.incoming(h.binding.id, h.offer())).action).toBe(
+      "accept",
+    );
+    h.control.callReadiness.mockResolvedValue("ready");
+    await vi.waitFor(
+      async () => expect((await h.record())?.state).toBe("active"),
+      {
+        timeout: 1500,
+      },
+    );
+    h.control.callReadiness.mockRejectedValueOnce(
+      new ChertError("server", 502, undefined),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(h.control.callReadiness.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect((await h.record())?.state).toBe("active");
+    expect(h.handle.stop).not.toHaveBeenCalled();
+  });
+
+  it("ends a live call after a Chert outage outlasts the grace or on an authoritative refusal", async () => {
+    const h = await harness();
+    h.config.observeGraceMs = 1500;
+    expect((await h.calls.incoming(h.binding.id, h.offer())).action).toBe(
+      "accept",
+    );
+    h.control.callReadiness.mockRejectedValue(
+      new ChertError("network", undefined, undefined),
+    );
+    await vi.waitFor(
+      async () => expect((await h.record())?.terminal).toBe(true),
+      {
+        timeout: 4000,
+      },
+    );
+    expect((await h.record())?.reason).toBe("observation_failed");
+    const g = await harness();
+    expect((await g.calls.incoming(g.binding.id, g.offer())).action).toBe(
+      "accept",
+    );
+    g.control.callReadiness.mockRejectedValue(
+      new ChertError("forbidden", 403, undefined),
+    );
+    await vi.waitFor(
+      async () => expect((await g.record())?.terminal).toBe(true),
+      {
+        timeout: 1500,
+      },
+    );
   });
 
   it("caps the Tavus billing backstop to the shorter relay resource lifetime", async () => {
