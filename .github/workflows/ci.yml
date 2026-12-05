@@ -1,0 +1,32 @@
+name: Verify connector
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-16
+      - run: npm ci --ignore-scripts
+      - run: npm run check && npm run smoke:local
+        env:
+          TAVUS_TEST_POSTGRES_BIN: /usr/lib/postgresql/16/bin
+  media:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r media-worker/requirements.txt
+      - run: python -m unittest discover -s media-worker -p 'test_*.py'
+      - run: python media-worker/smoke.py
+      - run: docker build -t tavus-connector:test .
