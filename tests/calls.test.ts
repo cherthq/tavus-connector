@@ -633,6 +633,16 @@ describe("provider terminal confirmation and authenticated callbacks", () => {
       "private-transcript",
     );
   });
+
+  it("answers an unsigned webhook without reading every stored call", async () => {
+    const h = await harness();
+    await h.calls.incoming(h.binding.id, h.offer());
+    await h.calls.end("call-1", "done");
+    const list = vi.spyOn(h.store, "list");
+    const raw = Buffer.from(JSON.stringify({ event_type: "system.shutdown" }));
+    expect(await h.calls.callback(raw, "0".repeat(64))).toBe(false);
+    expect(list).not.toHaveBeenCalledWith("calls");
+  });
 });
 
 it("does not replay an accepted decision after disconnect blocks the binding", async () => {

@@ -13,6 +13,10 @@ export interface Store {
   ): Promise<T | undefined>;
   put<T extends RecordValue>(collection: Collection, value: T): Promise<void>;
   list<T extends RecordValue>(collection: Collection): Promise<T[]>;
+  /** Nonterminal calls only, so hot paths do not read every call ever made. */
+  openCalls<T extends RecordValue>(): Promise<T[]>;
+  /** Whether any call, terminal or not, already accepted this callback digest. */
+  callbackSeen(digest: string): Promise<boolean>;
   delete(collection: Collection, id: string): Promise<void>;
   mutate<T extends RecordValue>(
     collection: Collection,
@@ -48,6 +52,17 @@ export class MemoryStore implements Store {
   }
   async list<T extends RecordValue>(c: Collection) {
     return structuredClone([...this.table(c).values()]) as T[];
+  }
+  async openCalls<T extends RecordValue>() {
+    return structuredClone(
+      [...this.table("calls").values()].filter((c) => c.terminal === false),
+    ) as T[];
+  }
+  async callbackSeen(digest: string) {
+    return [...this.table("calls").values()].some(
+      (c) =>
+        Array.isArray(c.callbackDigests) && c.callbackDigests.includes(digest),
+    );
   }
   async delete(c: Collection, id: string) {
     this.table(c).delete(id);
@@ -136,6 +151,8 @@ export class PostgresStore implements Store {
    data jsonb NOT NULL, PRIMARY KEY(collection,id));
    CREATE UNIQUE INDEX IF NOT EXISTS tavus_one_active_call ON tavus_connector_records ((data->>'bindingId'))
    WHERE collection='calls' AND data->>'terminal'='false';
+   CREATE INDEX IF NOT EXISTS tavus_callback_digests ON tavus_connector_records USING gin ((data->'callbackDigests'))
+   WHERE collection='calls';
    CREATE UNIQUE INDEX IF NOT EXISTS tavus_one_binding_per_line ON tavus_connector_records ((data->>'projectId'), (data->>'lineId'))
    WHERE collection='bindings' AND data->>'status'<>'disconnected';
    ALTER TABLE tavus_connector_records ENABLE ROW LEVEL SECURITY;
@@ -167,6 +184,22 @@ export class PostgresStore implements Store {
       [c],
     );
     return r.rows.map((row) => row.data as T);
+  }
+  async openCalls<T extends RecordValue>() {
+    this.assertAvailable();
+    // Matches the tavus_one_active_call partial index predicate.
+    const r = await this.pool.query(
+      "SELECT data FROM tavus_connector_records WHERE collection='calls' AND data->>'terminal'='false'",
+    );
+    return r.rows.map((row) => row.data as T);
+  }
+  async callbackSeen(digest: string) {
+    this.assertAvailable();
+    const r = await this.pool.query(
+      "SELECT 1 FROM tavus_connector_records WHERE collection='calls' AND data->'callbackDigests' ? $1 LIMIT 1",
+      [digest],
+    );
+    return r.rowCount === 1;
   }
   async delete(c: Collection, id: string) {
     this.assertAvailable();

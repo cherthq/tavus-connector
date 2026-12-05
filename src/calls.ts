@@ -584,17 +584,10 @@ export class Calls {
       .update(signature ?? "")
       .update(raw)
       .digest("hex");
-    const records = await this.store.list<CallRecord>("calls");
-    if (
-      records.some(
-        (c) =>
-          Array.isArray(c.callbackDigests) &&
-          c.callbackDigests.includes(digest),
-      )
-    )
-      return true;
-    for (const c of records) {
-      if (!c.callbackSecret || c.terminal) continue;
+    // This route is public: verify against open calls only, then use an indexed
+    // digest lookup for retries of calls that have since ended.
+    for (const c of await this.store.openCalls<CallRecord>()) {
+      if (!c.callbackSecret) continue;
       const event = verifyCallback(
         raw,
         signature,
@@ -605,6 +598,11 @@ export class Calls {
         (c.conversationId && event.conversationId !== c.conversationId)
       )
         continue;
+      if (
+        Array.isArray(c.callbackDigests) &&
+        c.callbackDigests.includes(digest)
+      )
+        return true;
       await this.update(c.id, (r) => {
         if (!r.conversationId) r.conversationId = event.conversationId;
         r.callbackDigests = [
@@ -620,7 +618,7 @@ export class Calls {
         await this.end(c.id, "tavus_ended");
       return true;
     }
-    return false;
+    return this.store.callbackSeen(digest);
   }
   async recover() {
     for (const c of await this.store.list<CallRecord>("calls"))
@@ -632,8 +630,8 @@ export class Calls {
       }
   }
   async retryCleanup() {
-    for (const c of await this.store.list<CallRecord>("calls"))
-      if (!c.terminal && ["cleanup", "uncertain"].includes(c.state))
+    for (const c of await this.store.openCalls<CallRecord>())
+      if (["cleanup", "uncertain"].includes(c.state))
         await this.end(c.id, c.reason ?? "cleanup_retry");
   }
   async disconnect(bindingId: string) {

@@ -86,6 +86,32 @@ it("refuses a live call claim once disconnect has started, but records a tombsto
   expect(await store.claimCall({ ...c, terminal: true })).toBe(true);
 });
 
+it("lists only open calls and finds an accepted callback digest by index", async () => {
+  await store.put("calls", {
+    id: "open-call",
+    bindingId: "open-owner",
+    terminal: false,
+    callbackDigests: ["digest-open"],
+  });
+  await store.put("calls", {
+    id: "ended-call",
+    bindingId: "ended-owner",
+    terminal: true,
+    callbackDigests: ["digest-ended"],
+  });
+  const open = (await store.openCalls()).map((c) => c.id);
+  expect(open).toContain("open-call");
+  expect(open).not.toContain("ended-call");
+  expect(await store.callbackSeen("digest-ended")).toBe(true);
+  expect(await store.callbackSeen("digest-open")).toBe(true);
+  expect(await store.callbackSeen("digest-unknown")).toBe(false);
+  await store.put("calls", {
+    id: "open-call",
+    bindingId: "open-owner",
+    terminal: true,
+  });
+});
+
 it("fences the service when its database ownership connection is lost", async () => {
   const admin = new Pool({ connectionString: pg.url, max: 1 });
   const lost = new Promise<void>((resolve) => store.onLoss(resolve));
