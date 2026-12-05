@@ -18,6 +18,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.worker.room.disconnect = AsyncMock()
         self.worker.audio_source.aclose = AsyncMock()
         self.worker.video_source.aclose = AsyncMock()
+        self.worker.client.participants.return_value = {}
 
     async def asyncTearDown(self):
         await self.worker.close()
@@ -36,6 +37,43 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         client.join.assert_called_once()
         self.assertTrue(self.worker.enabled)
         emit.assert_called_once_with('enabled')
+
+    async def test_existing_pal_is_found_without_join_events_or_completion_roster(self):
+        client = self.worker.client
+        client.join.side_effect = lambda *args, **kwargs: kwargs['completion']({'meetingSession': {'id': 'meeting'}}, None)
+        client.participants.return_value = {
+            'local': {'id': 'self', 'info': {'isLocal': True}},
+            'existing-pal': {'id': 'existing-pal', 'info': {'isLocal': False}},
+        }
+        with patch.object(bridge, 'emit'):
+            await self.worker.enable()
+        self.assertEqual(self.worker.pal_id, 'existing-pal')
+        client.set_audio_renderer.assert_called_once()
+        client.set_video_renderer.assert_called_once()
+
+    async def test_audio_pacing_subtracts_capture_backpressure(self):
+        for capture_seconds in (0.005, 0.020, 0.035):
+            self.worker.stopped.clear()
+            now = 0.0
+            captures = 0
+            sleeps = []
+            async def capture(_frame):
+                nonlocal now, captures
+                now += capture_seconds
+                captures += 1
+                if captures == 3:
+                    self.worker.stopped.set()
+            async def sleep(delay):
+                nonlocal now
+                sleeps.append(delay)
+                now += delay
+            self.worker.audio_source.capture_frame = AsyncMock(side_effect=capture)
+            with patch.object(bridge.time, 'monotonic', side_effect=lambda: now), patch.object(bridge.asyncio, 'sleep', side_effect=sleep):
+                await self.worker.return_audio()
+            self.assertEqual(captures, 3)
+            self.assertAlmostEqual(now, 3 * max(0.020, capture_seconds))
+            for duration in sleeps:
+                self.assertAlmostEqual(duration, max(0, 0.020 - capture_seconds))
 
     async def test_only_expected_livekit_identity_is_subscribed(self):
         publication = MagicMock(kind=bridge.rtc.TrackKind.KIND_AUDIO)

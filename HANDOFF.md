@@ -20,7 +20,7 @@ The companion authorization extension implements dedicated-line phone proof and 
 - `npm run check`: 109 tests pass, plus TypeScript and build. Includes deterministic call/setup/provider/web/relay tests and real Postgres persistence/locking/credential tests.
 - `npm run smoke:local`: real service startup/shutdown against disposable Postgres, public health/readiness/metadata/assets, no bindings or calls created.
 - Native Daily 0.38.0 / LiveKit 1.3.0 imports, raw frame formats and teardown tested offline.
-- Linux ARM64 and AMD64 Trixie images passed native smoke and seven Python tests, including non-root, network-disabled, read-only runs.
+- Linux ARM64 and AMD64 Trixie images passed native smoke and nine Python tests, including non-root, network-disabled, read-only runs.
 - Browser review: 48 connector state/viewport/theme combinations and 16 Chert authorization combinations, with no horizontal overflow, broken images or script errors. Desktop connector page height remained bounded.
 - Asset dimensions are 894 x 644; repository image bytes are unchanged.
 - No live account/Apple call has been used as substitute for the pending device test.

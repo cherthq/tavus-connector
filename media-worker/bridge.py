@@ -158,9 +158,11 @@ class Bridge:
             },
             "publishing": {"microphone": {"isPublishing": True}, "camera": {"isPublishing": True}},
         }, completion=completed)
-        data = await asyncio.wait_for(joined, timeout=12)
+        await asyncio.wait_for(joined, timeout=12)
         self.enabled = True
-        for participant in data.get("participants", {}).values():
+        # Read the current roster after joining. Do not depend on join-event
+        # replay or an optional/stale participants snapshot in the completion.
+        for participant in self.client.participants().values():
             self.daily_participant(participant)
         emit("enabled")
 
@@ -212,12 +214,20 @@ class Bridge:
     async def return_audio(self):
         # Publish silence while awaiting PAL media so Chert can complete its
         # audio-ready gate. This is transport silence, never generated speech.
+        next_frame_at = time.monotonic()
         while not self.stopped.is_set():
             pcm = self.audio.take()
             if pcm is None:
                 pcm = bytes(960 * 2)
             await self.audio_source.capture_frame(rtc.AudioFrame(pcm, 48000, 1, len(pcm) // 2))
-            await asyncio.sleep(0.02)
+            # capture_frame applies queue backpressure. Only sleep for the
+            # remainder of this frame's duration, never another full 20 ms.
+            next_frame_at += len(pcm) / (48000 * 2)
+            now = time.monotonic()
+            delay = max(0, next_frame_at - now)
+            if delay == 0:
+                next_frame_at = now  # Do not burst stale frames after a stall.
+            await asyncio.sleep(delay)
 
     async def return_video(self):
         while not self.stopped.is_set():
