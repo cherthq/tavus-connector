@@ -2,6 +2,8 @@
 
 ## Deployment status
 
+Implementation is complete and committed. On December 5, 2026, the owner deferred further testing, including the physical iPhone test, and requested the repository handoff. Staging provisioning and device acceptance remain future work; production deployment is not authorized.
+
 No production deployment, remote migration, provider conversation or physical iPhone call has been performed. All feature changes remain on isolated branches:
 
 - `cherthq/tavus-connector`: `codex/tavus-facetime-pilot`
@@ -16,6 +18,8 @@ Three-step Chert/Tavus/PAL onboarding, full user-PAL pagination, encrypted crede
 The companion authorization extension implements dedicated-line phone proof and shared trial onboarding, selected-line scoping, Nomi-compatible grant isolation, relay admission checks, revocation, and post-revocation cleanup-only access. Its underlying one-active-connector-per-project rule is preserved; occupied projects are not taken over.
 
 ## Verification evidence
+
+The following checks were completed before testing was deferred. GitHub Actions run [47488643280](https://github.com/cherthq/tavus-connector/actions/runs/47488643280) passed for implementation commit `b0a24607a2da98542a3308fdcee90888b6c59bb8`: Node 22, Node 24, and media/Docker jobs. Companion implementation and handoff are committed at `5a33251d89263fcade91ee2033ca190ca7f3b469`.
 
 - `npm run check`: 111 tests pass, plus TypeScript and build. Includes deterministic call/setup/provider/web/relay tests and real Postgres persistence/locking/credential tests.
 - `npm run smoke:local`: real service startup/shutdown against disposable Postgres, public health/readiness/metadata/assets, no bindings or calls created.
