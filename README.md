@@ -2,7 +2,7 @@
 
 A hosted connector that lets a verified creator call an existing Tavus PAL from FaceTime Video. Chert supplies the Apple line and transport; Tavus supplies the PAL's face, voice, perception, turn-taking, and optional memory.
 
-**Status: implemented for preproduction validation. No production deployment or physical iPhone acceptance has been performed.** An isolated Chert authorization deployment, a real eligible Apple line, and a pilot Tavus account are still required. See [HANDOFF.md](HANDOFF.md) and [PLAN.md](PLAN.md).
+**Status: deployed to production with calling disabled.** Open [Tavus PAL on FaceTime](https://connector-production-cade9d27.up.railway.app). The connector and Chert's companion authorization routes are live, and the anonymous sign-in handoff has been verified. Physical iPhone acceptance remains deferred. See [HANDOFF.md](HANDOFF.md) and [PLAN.md](PLAN.md).
 
 ## Architecture
 
@@ -44,25 +44,25 @@ docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp \
 
 See [media-worker/README.md](media-worker/README.md) for media contracts and both-architecture verification commands.
 
-## Staging configuration
+## Runtime configuration
 
 Copy `.env.example` to an untracked `.env` and fill it using the deployment's secret store. Never put values in chat, source control, URLs, logs or command arguments.
 
 | Setting | Purpose |
 | --- | --- |
-| `PUBLIC_ORIGIN` | Isolated public HTTPS connector origin; used for canonical metadata and callbacks |
-| `CHERT_ORIGIN` | Matching nonproduction control plane with the Tavus authorization extension |
+| `PUBLIC_ORIGIN` | Public HTTPS connector origin; used for canonical metadata and callbacks |
+| `CHERT_ORIGIN` | Matching control plane with the Tavus authorization extension |
 | `CHERT_RELAY_ORIGIN` | Relay serving that same control plane and real test Apple worker |
 | `CHERT_TAVUS_CLIENT_SECRET` | Shared client authentication secret, at least 32 characters |
 | `DATABASE_URL` | Dedicated Postgres database with a migration-capable owner role |
 | `SEAL_KEY` | Stable base64 encoding of 32 random bytes; retain securely for restart/decryption |
-| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Test LiveKit project, with the host allowed by Chert's project configuration |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Configured LiveKit project, with the host allowed by Chert's project configuration |
 | `PILOT_PROJECT_IDS` | Comma-separated invited Chert project UUIDs; empty denies all new connections |
 | `CALLS_ENABLED` | Defaults to `false`; set `true` only for a prepared pilot |
 | `MAX_CALL_SECONDS` | Pilot backstop, defaults to 300 seconds, also capped by allowance and relay lifetime |
 | `MEDIA_PYTHON`, `MEDIA_SCRIPT` | Python environment and worker entry point |
 
-The companion control plane also needs its migration, `CHERT_TAVUS_SIGNUP_ENABLED=1`, `CHERT_TAVUS_ORIGIN`, `CHERT_TAVUS_CONNECTOR_ORIGIN`, and the matching client secret. Existing control-plane identity/phone-verification configuration must work in that environment. Feature branch auto-deployment is disabled in the companion change; nothing here deploys it.
+The companion control plane also needs its migration, `CHERT_TAVUS_SIGNUP_ENABLED=1`, `CHERT_TAVUS_ORIGIN`, `CHERT_TAVUS_CONNECTOR_ORIGIN`, and the matching client secret. Existing control-plane identity/phone-verification configuration must work in that environment. Connector deployment does not deploy the companion control plane automatically.
 
 Use one service replica with no rollout overlap. Startup refuses a second database holder. Initial startup creates additive connector tables/indexes with RLS and no public/browser-role access. Keep its database isolated from unrelated applications.
 
@@ -89,7 +89,7 @@ The smoke only fetches health/readiness, public metadata and original assets. It
 
 The current Chert runtime supports one active connector per project. Multiple eligible lines can be selected in an otherwise free project; a project with another active connector is rejected without displacing it. Supporting simultaneous connectors on different lines in one project needs a separate change to the existing project-scoped routing/ownership contract.
 
-The media bridge has passed offline native SDK and container checks, not live FaceTime interoperability. Cold-start preparation must fit the relay's actual deadline. Codec negotiation, opening greeting, lip sync, camera perception, interruptions, enabled PAL memory, iMessage preview, and actual provider billing cessation remain physical-device acceptance gates.
+The media bridge has passed offline native SDK and container checks, not live FaceTime interoperability. Production calling remains disabled until device acceptance. Cold-start preparation must fit the relay's actual deadline. Codec negotiation, opening greeting, lip sync, camera perception, interruptions, enabled PAL memory, iMessage preview, and actual provider billing cessation remain physical-device acceptance gates.
 
 ## Rollback
 

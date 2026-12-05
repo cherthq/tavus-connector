@@ -2,9 +2,22 @@
 
 ## Deployment status
 
-Implementation is complete and committed. On December 5, 2026, the owner deferred further testing, including the physical iPhone test, and requested the repository handoff. Staging provisioning and device acceptance remain future work; production deployment is not authorized.
+On December 5, 2026, the owner subsequently authorized production deployment after Anish's six fixes were merged into `main`. The connector is now deployed; physical iPhone testing remains deferred and `CALLS_ENABLED=false`.
 
-No production deployment, remote migration, provider conversation or physical iPhone call has been performed. All feature changes remain on isolated branches:
+- Public URL: https://connector-production-cade9d27.up.railway.app
+- Deployed source: `48680fac4aafbddbb328c1358fcf1ab52568f039` on `main`; GitHub Actions run `47542569863` passed.
+- Railway project: `chert-tavus-connector` (`b4e9a707-565f-4e74-9ba6-4f3807a3c338`), environment `production` (`22c9bd16-43fb-4c39-9c26-eb34657b11e5`).
+- Connector service: `cd41ef31-065c-4759-b15b-1dea682a58c3`; successful deployment `5bd2d6ca-125c-49c8-8b49-4cfe525570db`.
+- Dedicated Postgres service: `6b90f90d-0ab7-4a82-bf73-a00d16cce75a`. The connector initialized its own new database, separately from the Chert authorization migration below.
+- One replica, `/ready` health check, zero configured deployment overlap, 30-second shutdown grace. Before future deployments, stop/drain the previous instance: the database lease forbids two holders, even during a replacement's startup.
+- Independent seal and Tavus client secrets are stored in Railway variables. Existing Chert media configuration was reused; no secrets were committed.
+- Public `/health`, `/ready`, homepage metadata and byte-identical original assets passed the read-only smoke.
+- Chert companion production deployment: `dpl_3d8d4VQ5ziJ6WgpKTxBGFekVhKGn`, source `b78a3afe9e26fd5534a426afce4c16d04cec5914`, at `https://app.chert.dev`. The integration branch is `codex/tavus-production-auth` in `cherthq/facetime`; it includes current main plus the scoped authorization and Next.js patch.
+- Chert migration ledger/source version: `20261205170220_tavus_connector_grants`. Four Tavus-specific production settings were configured; existing Nomi settings were preserved.
+- Anonymous production handoff passed: connector `/setup/start` returned 200 and its scoped Chert `/connect/tavus` link returned 200. This used no account, phone message, Tavus key or provider call. Synthetic setup/login records were removed afterward. Parameterized Nomi sign-in and Chert health remained healthy; both connector client routes reject unauthenticated requests.
+- Chert rollback deployment: `dpl_p1vcH53L2yNvkmkURT7YD8NtYT48`. Keep the additive schema on rollback; disable Tavus signup first. The deployment-only build override did not change the project's default ignore command.
+
+Implementation branches and companion source:
 
 - `cherthq/tavus-connector`: `codex/tavus-facetime-pilot`
 - `cherthq/facetime`: `codex/tavus-connector-auth`
@@ -31,9 +44,9 @@ The following checks were completed before testing was deferred. GitHub Actions 
 
 ## Remaining setup before the iPhone test
 
-1. Provision an isolated Chert authorization deployment/database with the companion migration and Tavus client configuration. Do not apply it to production under the current instruction.
+1. Choose the isolated device-test environment, or explicitly use the deployed owner-only pilot. The production connector and Chert authorization dependency are deployed; that does not establish live-media acceptance.
 2. Assign an eligible real Apple test line and worker to the selected unused project in that environment. An unused user-owned project was identified read-only, but no line was assigned or moved.
-3. Configure the connector's isolated database, seal key, LiveKit room host/credentials, relay origin and invited project ID. Verify project host allowlisting and that the relay and Apple worker use the same staging control plane.
+3. For an isolated test environment, configure its database, seal key, LiveKit room host/credentials, relay origin and invited project ID. In either environment, verify project host allowlisting and that the relay and Apple worker use the same control plane.
 4. Run the read-only service smoke and verify no unresolved cleanup records. Enable calls for that invited project only.
 5. The creator completes Chert phone verification and enters the Tavus key into the HTTPS setup form, then selects a PAL with a face. Credentials must not be pasted into chat.
 
